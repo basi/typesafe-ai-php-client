@@ -84,7 +84,7 @@ final class ReferencesTest extends TestCase
     }
 
     #[Test]
-    public function findsImagesNextToNonFiniteNumbersWhetherTheWalkOrJsonEncodeMeetsThem(): void
+    public function findsImagesNextToNonFiniteNumbersAndReportsThoseTheWalkMeetsBeforeThoseJsonEncodeMeets(): void
     {
         $byTheWalk = Image::fromBytes('met by the walk');
         $byJsonEncode = Image::fromBytes('met by json_encode');
@@ -98,7 +98,6 @@ final class ReferencesTest extends TestCase
             sprintf('{"collection":{"photo":"%s"},"list":["NaN","%s","Infinity"]}', $byJsonEncode, $byTheWalk),
             $json,
         );
-        // The walk comes first, so the image that it meets is reported before the other one.
         self::assertSame([(string) $byTheWalk => $byTheWalk, (string) $byJsonEncode => $byJsonEncode], $found);
     }
 
@@ -228,8 +227,23 @@ final class ReferencesTest extends TestCase
         );
     }
 
+    /**
+     * @return iterable<string, array{0: \Closure(array<array-key, mixed>): mixed}>
+     */
+    public static function callerOfJsonSerializeProvider(): iterable
+    {
+        yield 'called by the walk' => [static fn (array $content): mixed => $content];
+        yield 'called by json_encode() inside an ArrayObject' => [
+            static fn (array $content): mixed => new \ArrayObject($content),
+        ];
+    }
+
+    /**
+     * @param \Closure(array<array-key, mixed>): mixed $place
+     */
     #[Test]
-    public function anExceptionWhileEncodingLeavesNoContextBehind(): void
+    #[DataProvider('callerOfJsonSerializeProvider')]
+    public function anExceptionWhileEncodingLeavesNoContextBehind(\Closure $place): void
     {
         $failing = new class implements \JsonSerializable {
             public function jsonSerialize(): never
@@ -240,7 +254,7 @@ final class ReferencesTest extends TestCase
         $image = Image::fromBytes('image');
 
         try {
-            References::encode([$image, $failing]);
+            References::encode($place([$image, $failing]));
             self::fail('Expected an exception.');
         } catch (\Exception $exception) {
             self::assertInstanceOf(\DomainException::class, $exception);
@@ -264,13 +278,16 @@ final class ReferencesTest extends TestCase
         self::assertSame([], $this->activeContexts());
     }
 
+    /**
+     * @param \Closure(array<array-key, mixed>): mixed $place
+     */
     #[Test]
-    public function fibersThatInterleaveWhileTheyEncodeDoNotSeeEachOthersImages(): void
+    #[DataProvider('callerOfJsonSerializeProvider')]
+    public function fibersThatInterleaveWhileTheyEncodeDoNotSeeEachOthersImages(\Closure $place): void
     {
-        // Each fiber has a pause of its own. Sharing one would work here, since the walk calls it,
-        // but not if json_encode() itself met it: json_encode() refuses to meet an object again while
+        // Each fiber needs a pause of its own: json_encode() refuses to meet an object again while
         // it is still serializing it, and a suspended fiber is still serializing it.
-        $encode = static fn (Image $before, Image $after): array => References::encode([
+        $encode = static fn (Image $before, Image $after): array => References::encode($place([
             'before' => $before,
             'pause' => new class implements \JsonSerializable {
                 public function jsonSerialize(): string
@@ -281,7 +298,7 @@ final class ReferencesTest extends TestCase
                 }
             },
             'after' => $after,
-        ]);
+        ]));
         [$a1, $a2, $b1, $b2] = [
             Image::fromBytes('a1'),
             Image::fromBytes('a2'),
@@ -306,12 +323,16 @@ final class ReferencesTest extends TestCase
         self::assertSame([], $this->activeContexts());
     }
 
+    /**
+     * @param \Closure(array<array-key, mixed>): mixed $place
+     */
     #[Test]
-    public function aFiberThatIsDroppedWhileItIsSuspendedInAnEncodingTakesItsContextWithIt(): void
+    #[DataProvider('callerOfJsonSerializeProvider')]
+    public function aFiberThatIsDroppedWhileItIsSuspendedInAnEncodingTakesItsContextWithIt(\Closure $place): void
     {
         $image = Image::fromBytes('image');
-        $fiber = new \Fiber(static function () use ($image): void {
-            References::encode([
+        $fiber = new \Fiber(static function () use ($image, $place): void {
+            References::encode($place([
                 $image,
                 new class implements \JsonSerializable {
                     public function jsonSerialize(): string
@@ -321,7 +342,7 @@ final class ReferencesTest extends TestCase
                         return 'never resumed';
                     }
                 },
-            ]);
+            ]));
         });
         $fiber->start();
         self::assertCount(1, $this->activeContexts());
