@@ -14,6 +14,25 @@ use TypesafeAi\Tests\Support\Suit;
 
 final class NonFiniteNumbersTest extends TestCase
 {
+    private string|false $xdebugNestingLevel = false;
+
+    protected function setUp(): void
+    {
+        $this->xdebugNestingLevel = ini_get('xdebug.max_nesting_level');
+
+        if ($this->xdebugNestingLevel !== false) {
+            // Some tests nest 512 levels, deeper than the recursive walk goes within Xdebug's default.
+            ini_set('xdebug.max_nesting_level', '2048');
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->xdebugNestingLevel !== false) {
+            ini_set('xdebug.max_nesting_level', $this->xdebugNestingLevel);
+        }
+    }
+
     /**
      * @return iterable<string, array{0: float, 1: string}>
      */
@@ -220,10 +239,7 @@ final class NonFiniteNumbersTest extends TestCase
         self::assertNan($object->reference);
     }
 
-    /**
-     * A value that returns $data from jsonSerialize().
-     */
-    private static function serializing(mixed $data): \JsonSerializable
+    private static function jsonSerializableReturning(mixed $data): \JsonSerializable
     {
         return new class ($data) implements \JsonSerializable {
             public function __construct(private readonly mixed $data)
@@ -271,9 +287,11 @@ final class NonFiniteNumbersTest extends TestCase
     public function walksWhatJsonSerializableValuesReturnWhateverTheyReturn(): void
     {
         $value = [
-            'a number' => self::serializing(NAN),
-            'inside each other' => self::serializing(['a' => self::serializing(['b' => self::serializing(-INF)])]),
-            'a plain object' => self::serializing((object) ['max' => INF]),
+            'a number' => self::jsonSerializableReturning(NAN),
+            'inside each other' => self::jsonSerializableReturning([
+                'a' => self::jsonSerializableReturning(['b' => self::jsonSerializableReturning(-INF)]),
+            ]),
+            'a plain object' => self::jsonSerializableReturning((object) ['max' => INF]),
         ];
 
         $replaced = NonFiniteNumbers::replace($value);
@@ -486,8 +504,8 @@ final class NonFiniteNumbersTest extends TestCase
         try {
             References::encode(['state' => $cycle]);
             self::fail('Expected a JsonException.');
-        } catch (\JsonException) {
-            // Expected: the walk calls jsonSerialize() once, json_encode() once more.
+        } catch (\JsonException $exception) {
+            self::assertSame(JSON_ERROR_RECURSION, $exception->getCode());
         }
 
         self::assertLessThanOrEqual(2, $cycle->calls);
@@ -552,7 +570,7 @@ final class NonFiniteNumbersTest extends TestCase
         yield 'arrays returned by JsonSerializable values' => [
             static function (int $levels, mixed $inner): mixed {
                 for ($level = 0; $level < $levels; $level++) {
-                    $inner = self::serializing([$inner]);
+                    $inner = self::jsonSerializableReturning([$inner]);
                 }
 
                 return $inner;
