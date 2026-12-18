@@ -143,6 +143,12 @@ score level, must not be empty; the rest is sent as it is. The `ScoreAnswer::leg
 score returns the decoded content of each level that was not text. This is also how an
 [image](#images-experimental) goes into a question.
 
+A float that JSON cannot represent is sent as a string, as the official SDK does: `NAN` as `"NaN"`,
+`INF` as `"Infinity"` and `-INF` as `"-Infinity"`, in the state and in questions alike. That holds
+in arrays, in plain objects (`stdClass`) and in what a `jsonSerialize()` returns; inside any other
+object, such as one with public properties or an `ArrayObject`, `json_encode()` still throws a
+`\JsonException` for it.
+
 ## Typed decoding
 
 `Client::evaluate()` decodes its response for you, but the same strict decoding step is available
