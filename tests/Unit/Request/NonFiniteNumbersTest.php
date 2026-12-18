@@ -76,7 +76,7 @@ final class NonFiniteNumbersTest extends TestCase
     {
         $replaced = NonFiniteNumbers::replace($number);
 
-        // Still a float, and the same one. `===` cannot tell 0.0 from -0.0, but the JSON can.
+        // `===` cannot tell 0.0 from -0.0, but the JSON can.
         self::assertSame($number, $replaced);
         self::assertSame(json_encode($number, JSON_THROW_ON_ERROR), json_encode($replaced, JSON_THROW_ON_ERROR));
     }
