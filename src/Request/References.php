@@ -12,8 +12,8 @@ namespace TypesafeAi\Request;
  * {@see Image::jsonSerialize()} reports to the active context through {@see self::write()}. Since
  * `json_encode()` calls `jsonSerialize()` at any depth — inside arrays, plain objects, other
  * `JsonSerializable` values, an `ArrayObject` — an image is found exactly where it is encoded,
- * without a second walk over the request that would have to repeat the encoder's rules for
- * objects.
+ * without a walk over the request, just to find images, that would have to repeat the encoder's
+ * rules for objects.
  *
  * Contexts are kept per fiber, so fibers that interleave while they encode do not see each
  * other's images. With no context for the current fiber, an image simply encodes as its reference,
@@ -79,15 +79,18 @@ final class References
 
         $fiber = \Fiber::getCurrent();
         $context = new self($names, $fiber === null ? null : \WeakReference::create($fiber));
-        // The fiber is suspended inside json_encode() in some cases, and this frame is part of its
-        // stack: a variable here would keep the fiber alive from the inside, and it could never be
-        // destroyed when dropped.
+        // The fiber can be suspended inside the walk or inside json_encode(), in a jsonSerialize()
+        // of the caller's, and this frame is part of its stack: a variable here would keep the
+        // fiber alive from the inside, and it could never be destroyed when dropped.
         unset($fiber);
         self::$active[] = $context;
 
         try {
-            // The default flags, on purpose: see the class documentation on JSON_HEX_TAG.
-            $json = json_encode($value, JSON_THROW_ON_ERROR);
+            // The walk is inside the try block, with the context active, because it calls
+            // jsonSerialize(): an image, or a jsonSerialize() of the caller's that encodes one,
+            // must see the context. The default flags, on purpose: see the class documentation on
+            // JSON_HEX_TAG.
+            $json = json_encode(NonFiniteNumbers::replace($value), JSON_THROW_ON_ERROR);
         } finally {
             self::deactivate($context);
         }

@@ -1,18 +1,22 @@
 # Parity with the official Python SDK
 
-Comparison against `typesafe-sdk` 0.7.5, the official Python client for the same API. This client
+Comparison against `typesafe-sdk` 0.7.6, the official Python client for the same API. This client
 intentionally mirrors most of that SDK's HTTP behaviour, so that request formation and retry rules
 are unsurprising to anyone coming from Python — but it diverges in a few places, called out below,
 either to suit PHP or to make one specific consequence of retries (double-charging a probabilistic
 POST) opt-in rather than a silent default.
 
-The baseline moved from 0.7.1 to 0.7.5. The retry and error code of the official SDK (`retry.py`,
-`errors.py`) is unchanged since 0.7.1, so the rows about retries and errors still hold, and rows
-marked "(0.7.1 sync)" keep describing that release. What 0.7.5 added — images and Box questions —
-is in the rows marked "(0.7.5 sync)", and what 0.7.2 to 0.7.5 changed but this client does not
-mirror is in the last rows of the table.
+The baseline moved from 0.7.1 to 0.7.5, and then to 0.7.6. The retry and error code of the official
+SDK (`retry.py`, `errors.py`) is unchanged since 0.7.1, so the rows about retries and errors still
+hold, and rows marked "(0.7.1 sync)" keep describing that release. What 0.7.5 added — images and
+Box questions — is in the rows marked "(0.7.5 sync)". The only change 0.7.6 makes to what the
+official SDK sends is that question fields write non-finite numbers as strings, as the rest of the
+body has done since 0.7.4; this client mirrors both in the row marked "(0.7.6 sync)". (0.7.6 also
+raises the floor to Python 3.11 and, for its `pil` extra, to Pillow 13, and otherwise changes only
+docs, imports and its own tests; none of that has a counterpart here.) What 0.7.2 to 0.7.5 changed
+but this client does not mirror is in the last rows of the table.
 
-| Feature | Python (`typesafe-sdk` 0.7.5) | This client (`basi/typesafe-ai-php-client`) | Note |
+| Feature | Python (`typesafe-sdk` 0.7.6) | This client (`basi/typesafe-ai-php-client`) | Note |
 |---|---|---|---|
 | Endpoints | `POST /v1/systemone`, `GET /v1/models` | Same | Full parity. |
 | Auth | `Authorization: Bearer <key>` | Same | Full parity. |
@@ -51,13 +55,13 @@ mirror is in the last rows of the table.
 | Images header | The caller sends `TypeSafe-Danger-Zone-Images: true`, with `headers=` or `extra_headers=`; the SDK never adds it | Same: set `ClientOptions::$headers` or `extraHeaders`; the client never adds it, and has no constant for it | **Full parity (0.7.5 sync).** Without the header the API answers `400`. |
 | Default and per-call headers | `headers=` on the client; `extra_headers=` on `system_one` and on `models.list`. Order: client headers, then the call's, then the SDK's own (`Authorization`, `Accept`, `User-Agent`, `X-TypeSafe-SDK`, `X-TypeSafe-Runtime`), then `Content-Type`; a supplied `X-TypeSafe-Retry-Count` is dropped | `ClientOptions::$headers` for every request, `models()` included; `SystemOneRequest::extraHeaders()` (also on `Questions::toRequest()` and `Client::evaluate()`) per call. Same order, compared without regard to case | **Partial parity (0.7.5 sync).** `ClientInterface` is unchanged, so per-call headers live on the request, and `models()` has no per-call headers. Header names (HTTP tokens) and values (no control characters) are validated when the objects are built, because a PSR-7 message otherwise throws from `withHeader()` outside the transport's error handling. |
 | JSON content in question fields | `instructions`, `criteria` values and `true`/`false` take text, JSON values or assets (`Content`) | `instructions`, `whenTrue`/`whenFalse`, choice option descriptions and score levels take `string\|array\|object`, images included; `ScoreAnswer::legend()` can hold decoded JSON content too | **Full parity in what is accepted (0.7.5 sync); closes a gap that predates it.** The API schema in `spec/` already allowed JSON content there; this client only took text. Its own stricter rules stay: a string instruction or score level must not be empty, `instructions` is required for noul, choice and score questions, and option and level counts are checked. |
+| Non-finite numbers | 0.7.4: `NaN`, `Infinity` and `-Infinity` are sent as the strings "NaN", "Infinity" and "-Infinity" in the state and the rest of the body; 0.7.6: in question fields (`instructions`, `criteria`) too, which 0.7.4 still sent as `null` | Same, wherever they are in the state or a question field: in arrays, `stdClass` objects and what `jsonSerialize()` returns. Inside any other object (public properties, `ArrayObject`), `json_encode()`'s own rules apply and it still throws a `\JsonException` | **Partial parity (0.7.6 sync).** Full for arrays, plain objects and `JsonSerializable` values. Every other object is left to `json_encode()`, so that the client never re-implements its rules for objects (the same reason images are found by `json_encode()` itself). A string such as "NaN" is sent as it is, so the API cannot tell it from a replaced number, as in Python. |
 | Box and grouped answers | `Box` question, `BoxAnswer` (with `BoxCoordinates`), and `SystemOneResponse.nouls`, `.choices`, `.scores`, `.boxes` | `BoxQuestion` (`Questions::box()`), `BoxAnswer`, `BoxCoordinates`, `TypedSystemOneResponse::box()`, and `SystemOneResponse::nouls()`, `choices()`, `scores()`, `boxes()` | **Full parity (0.7.5 sync).** The groups are methods that filter on each call, not cached properties. A box answer is no longer an `UnknownAnswer`, which is a change for code that tested for one. |
 | Asset errors | Everything invalid, before the request is sent, is a `TypeSafeError` | `\InvalidArgumentException` for an invalid object (library convention); `AssetException`, a `TypesafeAiException`, for an image that cannot be read when the request is sent, thrown before any HTTP request and never retried | **Deliberate divergence (0.7.5 sync).** A path image is valid until the file is read, which happens at send time, so that failure is not an argument error. Messages follow Python's: `Asset '<name>': Image file 'x.png' could not be read: No such file or directory.` |
 | `extra_body` | `extra_body=` shallow-merges extra top-level fields into the body, and can replace `assets` | Not implemented | **Not implemented (0.7.5 sync).** The payload is only what `SystemOneRequest` describes. |
 | Request body compression | 0.7.5 compresses bodies of 1,024 bytes or more with zstd by default, when available; the SDK's own tests note that the production API does not accept compressed bodies yet | Not implemented: bodies are sent as they are | **Not implemented (0.7.5 sync).** A PSR-18 client of your own could compress, but the production API does not accept it yet. |
 | HTTP/2 | 0.7.2: an `http2` extra | N/A | **N/A (0.7.2).** Use your own PSR-18 client for HTTP/2. |
 | Request validation, TLS and connection pool | 0.7.3: more request validation; fixes for TLS handshakes with `truststore`; keep-alive tuning | The validation is covered by the constructors' own checks; the rest is N/A | **N/A (0.7.3).** TLS and pooling belong to Guzzle and cURL here. |
-| Non-finite numbers | 0.7.4: `NaN` and `Infinity` are serialized as strings | Not implemented: `json_encode()` throws a `\JsonException` | **Not implemented (0.7.4).** |
 | Logging | Debug logs truncate large bodies, so images do not flood them | N/A: this client does not log | **N/A.** |
 | OpenAPI snapshot | Models are generated from the live spec | `spec/` is refreshed from the live spec: it describes `Asset`, the Box schemas, the `assets` field and the `TypeSafe-Danger-Zone-Images` header | **Current (0.7.5 sync).** `composer spec:check` finds no drift, and the weekly workflow keeps it so. The spec also lists a `TypeSafe-Danger-Zone-Long-Context` header, which neither the official SDK nor this client uses. |
 
