@@ -10,7 +10,10 @@ use PHPUnit\Framework\TestCase;
 use TypesafeAi\Exception\AssetException;
 use TypesafeAi\Http\SystemOneBody;
 use TypesafeAi\Request\Image;
+use TypesafeAi\Request\Question\BoxQuestion;
+use TypesafeAi\Request\Question\ChoiceQuestion;
 use TypesafeAi\Request\Question\NoulQuestion;
+use TypesafeAi\Request\Question\ScoreQuestion;
 use TypesafeAi\Request\SystemOneRequest;
 use TypesafeAi\Testing\RequestBody;
 use TypesafeAi\Tests\Support\Samples;
@@ -77,6 +80,51 @@ final class SystemOneBodyTest extends TestCase
             '{"state":"caf\\u00e9 \\ud83d\\ude00","questions":{"q":{"type":"noul","instructions":"Is it damaged?"}},'
             . '"model":"vision"}',
             $body,
+        );
+    }
+
+    #[Test]
+    public function aRequestWithOnlyFiniteNumbersIsExactlyWhatJsonEncodeWrites(): void
+    {
+        $request = new SystemOneRequest(
+            ['rate' => 0.1, 'whole' => 1.0, 'zero' => -0.0, 'big' => 1e100, 'nested' => [[0.5, -1.5e-7]]],
+            [
+                'n' => new NoulQuestion(['limit' => 0.1, 'steps' => [1.0, -0.0]], whenTrue: ['min' => 1e100]),
+                'c' => new ChoiceQuestion('Which?', ['a' => ['share' => 0.25], 'b' => null]),
+                's' => new ScoreQuestion('How much?', [['max' => 3.0], ['max' => 1e100]]),
+                'b' => new BoxQuestion(['area' => -0.0]),
+            ],
+            'jev-latest',
+        );
+
+        [$contentType, $body] = SystemOneBody::encode($request);
+
+        self::assertSame('application/json', $contentType);
+        // Byte for byte what json_encode() writes for the request: a zero keeps its sign and a large
+        // number its exponent.
+        self::assertSame(json_encode($request, JSON_THROW_ON_ERROR), $body);
+        self::assertStringStartsWith('{"state":{"rate":0.1,"whole":1,"zero":-0,"big":1.0e+100,', $body);
+    }
+
+    #[Test]
+    public function anImageNextToANonFiniteNumberIsUploadedAndTheNumberIsSentAsAString(): void
+    {
+        $image = Image::fromBytes(Samples::PNG);
+
+        [$contentType, $body] = SystemOneBody::encode(self::request(['photo' => $image, 'score' => NAN]));
+
+        self::assertMatchesRegularExpression('~^multipart/form-data; boundary=[0-9a-f]{32}$~D', $contentType);
+        $parts = RequestBody::parts(self::sent([$contentType, $body]));
+        self::assertSame(['request', 'asset-0'], array_keys($parts));
+        self::assertSame(Samples::PNG, $parts['asset-0']['content']);
+        self::assertSame(
+            sprintf(
+                '{"state":{"photo":"%1$s","score":"NaN"},'
+                . '"questions":{"q":{"type":"noul","instructions":"Is it damaged?"}},'
+                . '"model":"vision","assets":{"%1$s":{"type":"image","part":"asset-0"}}}',
+                $image,
+            ),
+            $parts['request']['content'],
         );
     }
 

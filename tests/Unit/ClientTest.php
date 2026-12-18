@@ -19,7 +19,10 @@ use TypesafeAi\Exception\ServerException;
 use TypesafeAi\Exception\TimeoutException;
 use TypesafeAi\Exception\TransportException;
 use TypesafeAi\Exception\ValidationException;
+use TypesafeAi\Request\Question\BoxQuestion;
+use TypesafeAi\Request\Question\ChoiceQuestion;
 use TypesafeAi\Request\Question\NoulQuestion;
+use TypesafeAi\Request\Question\ScoreQuestion;
 use TypesafeAi\Request\Questions;
 use TypesafeAi\Request\SystemOneRequest;
 use TypesafeAi\Response\Answer\ChoiceAnswer;
@@ -178,6 +181,52 @@ final class ClientTest extends TestCase
         $sentBody = json_decode((string) $request->getBody(), true, 512, JSON_THROW_ON_ERROR);
         self::assertIsArray($sentBody);
         self::assertSame('jev-1.13.0', $sentBody['model']);
+    }
+
+    #[Test]
+    public function systemOneSendsNonFiniteNumbersAsStringsInTheStateAndInEveryKindOfQuestion(): void
+    {
+        $mock = new MockHttpClient([JsonResponse::fromArray(200, self::validSystemOneBody())]);
+        $client = new Client('test-key', $mock);
+
+        // The request of the official SDK's own test for 0.7.6, which sends these numbers as strings
+        // in the state (since 0.7.4) and in the instructions and criteria of every kind of question.
+        $client->systemOne(new SystemOneRequest(
+            ['value' => NAN, 'arr' => [1.0, INF, -INF]],
+            [
+                'noul' => new NoulQuestion(['r' => NAN]),
+                'choice' => new ChoiceQuestion('?', options: ['vip' => ['max' => INF], 'std' => ['max' => 50]]),
+                'score' => new ScoreQuestion('?', levels: [['max' => 3], ['max' => INF]]),
+                'box' => new BoxQuestion(['min_area' => -INF]),
+            ],
+            'jev-latest',
+        ));
+
+        $request = $mock->lastRequest();
+        self::assertNotNull($request);
+        self::assertSame('application/json', $request->getHeaderLine('Content-Type'));
+        // PHP writes the float 1.0 as 1, which is the same JSON number.
+        self::assertSame(
+            [
+                'state' => ['value' => 'NaN', 'arr' => [1, 'Infinity', '-Infinity']],
+                'questions' => [
+                    'noul' => ['type' => 'noul', 'instructions' => ['r' => 'NaN']],
+                    'choice' => [
+                        'type' => 'choice',
+                        'instructions' => '?',
+                        'criteria' => ['vip' => ['max' => 'Infinity'], 'std' => ['max' => 50]],
+                    ],
+                    'score' => [
+                        'type' => 'score',
+                        'instructions' => '?',
+                        'criteria' => [['max' => 3], ['max' => 'Infinity']],
+                    ],
+                    'box' => ['type' => 'box', 'instructions' => ['min_area' => '-Infinity']],
+                ],
+                'model' => 'jev-latest',
+            ],
+            json_decode((string) $request->getBody(), true, 512, JSON_THROW_ON_ERROR),
+        );
     }
 
     #[Test]

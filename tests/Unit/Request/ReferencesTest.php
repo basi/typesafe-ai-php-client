@@ -84,6 +84,25 @@ final class ReferencesTest extends TestCase
     }
 
     #[Test]
+    public function findsImagesNextToNonFiniteNumbersWhetherTheWalkOrJsonEncodeMeetsThem(): void
+    {
+        $byTheWalk = Image::fromBytes('met by the walk');
+        $byJsonEncode = Image::fromBytes('met by json_encode');
+
+        [$json, $found] = References::encode([
+            'collection' => new \ArrayObject(['photo' => $byJsonEncode]),
+            'list' => [NAN, $byTheWalk, INF],
+        ]);
+
+        self::assertSame(
+            sprintf('{"collection":{"photo":"%s"},"list":["NaN","%s","Infinity"]}', $byJsonEncode, $byTheWalk),
+            $json,
+        );
+        // The walk comes first, so the image that it meets is reported before the other one.
+        self::assertSame([(string) $byTheWalk => $byTheWalk, (string) $byJsonEncode => $byJsonEncode], $found);
+    }
+
+    #[Test]
     public function reportsEachImageOnceInTheOrderItWasMet(): void
     {
         $first = Image::fromBytes('first');
@@ -248,7 +267,8 @@ final class ReferencesTest extends TestCase
     #[Test]
     public function fibersThatInterleaveWhileTheyEncodeDoNotSeeEachOthersImages(): void
     {
-        // Each fiber needs a pause of its own: json_encode() refuses to meet an object again while
+        // Each fiber has a pause of its own. Sharing one would work here, since the walk calls it,
+        // but not if json_encode() itself met it: json_encode() refuses to meet an object again while
         // it is still serializing it, and a suspended fiber is still serializing it.
         $encode = static fn (Image $before, Image $after): array => References::encode([
             'before' => $before,
