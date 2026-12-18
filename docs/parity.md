@@ -12,8 +12,9 @@ hold, and rows marked "(0.7.1 sync)" keep describing that release. What 0.7.5 ad
 Box questions — is in the rows marked "(0.7.5 sync)". The only change 0.7.6 makes to what the
 official SDK sends is that question fields write non-finite numbers as strings, as the rest of the
 body has done since 0.7.4; this client mirrors both in the row marked "(0.7.6 sync)". (0.7.6 also
-requires Python 3.11 and otherwise changes only docs and imports, which have no counterpart here.)
-What 0.7.2 to 0.7.5 changed but this client does not mirror is in the last rows of the table.
+raises the floor to Python 3.11 and, for its `pil` extra, to Pillow 13, and otherwise changes only
+docs, imports and its own tests; none of that has a counterpart here.) What 0.7.2 to 0.7.5 changed
+but this client does not mirror is in the last rows of the table.
 
 | Feature | Python (`typesafe-sdk` 0.7.6) | This client (`basi/typesafe-ai-php-client`) | Note |
 |---|---|---|---|
