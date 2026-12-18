@@ -15,12 +15,6 @@ namespace TypesafeAi\Request;
  * without a walk over the request, just to find images, that would have to repeat the encoder's
  * rules for objects.
  *
- * The value is first passed through {@see NonFiniteNumbers::replace()}, with the context already
- * active, so an image is found the same way whether that walk or `json_encode()` meets it. The walk
- * goes only into arrays, plain objects and `JsonSerializable` values, and leaves every other object
- * to `json_encode()`, whose rules for such objects it does not repeat. It comes first: the images
- * it meets are reported before those that `json_encode()` meets.
- *
  * Contexts are kept per fiber, so fibers that interleave while they encode do not see each
  * other's images. With no context for the current fiber, an image simply encodes as its reference,
  * which is what a plain `json_encode($request)` for logging does. A context refers to its fiber
@@ -73,10 +67,7 @@ final class References
      * @return array{string, array<string, Image>} The JSON, and the images that were encoded as
      *     their reference, by reference, in the order they were met.
      *
-     * @throws \JsonException If $value cannot be encoded: text that is not valid UTF-8, a value
-     *     that contains itself or is nested too deep, or a non-finite number inside an object that
-     *     {@see NonFiniteNumbers} does not go into, such as one with public properties or an
-     *     `ArrayObject`. A non-finite number anywhere else is replaced, not an error.
+     * @throws \JsonException
      */
     public static function encode(mixed $value, array $aliases = []): array
     {

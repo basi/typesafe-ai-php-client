@@ -100,8 +100,6 @@ final class SystemOneBodyTest extends TestCase
         [$contentType, $body] = SystemOneBody::encode($request);
 
         self::assertSame('application/json', $contentType);
-        // Byte for byte what json_encode() writes for the request: a zero keeps its sign and a large
-        // number its exponent.
         self::assertSame(json_encode($request, JSON_THROW_ON_ERROR), $body);
         self::assertStringStartsWith('{"state":{"rate":0.1,"whole":1,"zero":-0,"big":1.0e+100,', $body);
     }
